@@ -1,0 +1,769 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>ClipForge — Browser Video Editor</title>
+<style>
+:root{
+  --bg:#0f1218; --panel:#171c26; --panel2:#1d2432; --line:#2a3242;
+  --txt:#dbe4f0; --dim:#8b98ad; --acc:#4f9cf9; --acc2:#f97316;
+  --danger:#ef4444; --ok:#22c55e;
+}
+*{box-sizing:border-box}
+html,body{height:100%}
+body{margin:0;background:var(--bg);color:var(--txt);font:14px/1.45 system-ui,"Segoe UI",Roboto,sans-serif;display:flex;flex-direction:column;overflow:hidden}
+header{display:flex;align-items:center;gap:10px;padding:8px 14px;background:var(--panel);border-bottom:1px solid var(--line);flex-wrap:wrap}
+header h1{font-size:16px;margin:0 10px 0 0;color:var(--acc);letter-spacing:.5px}
+header .spacer{flex:1}
+button{background:var(--panel2);color:var(--txt);border:1px solid var(--line);border-radius:6px;padding:6px 11px;font:inherit;cursor:pointer}
+button:hover:not(:disabled){border-color:var(--acc);color:#fff}
+button:disabled{opacity:.4;cursor:not-allowed}
+button.primary{background:var(--acc);border-color:var(--acc);color:#08111f;font-weight:600}
+button.primary:hover:not(:disabled){filter:brightness(1.1);color:#08111f}
+button.danger{border-color:#7f2d2d;color:#f3a1a1}
+button.small{padding:3px 8px;font-size:12px}
+input[type=range]{accent-color:var(--acc);vertical-align:middle}
+input[type=number],input[type=text]{background:var(--panel2);color:var(--txt);border:1px solid var(--line);border-radius:5px;padding:4px 6px;font:inherit;width:64px}
+label.chk{display:flex;align-items:center;gap:5px;color:var(--dim);cursor:pointer}
+main{flex:1;display:flex;min-height:0}
+#left{flex:1;display:flex;flex-direction:column;min-width:0}
+#stage{flex:1;display:flex;align-items:center;justify-content:center;background:#05070b;min-height:120px;position:relative}
+#video{max-width:100%;max-height:100%;display:none;background:#000}
+#emptyState{color:var(--dim);text-align:center;padding:30px}
+#emptyState .big{font-size:40px;margin-bottom:10px}
+#transport{display:flex;align-items:center;gap:12px;padding:6px 12px;background:var(--panel);border-top:1px solid var(--line)}
+#transport .time{font-variant-numeric:tabular-nums;color:var(--dim)}
+#transport .time b{color:var(--txt)}
+#timelineSection{border-top:1px solid var(--line);background:var(--panel)}
+#tlToolbar{display:flex;align-items:center;gap:8px;padding:7px 12px;flex-wrap:wrap}
+#tlToolbar .grp{display:flex;gap:6px;align-items:center;padding-right:10px;border-right:1px solid var(--line)}
+#tlToolbar .grp:last-child{border-right:none}
+#selInfo,#timeInfo{font-variant-numeric:tabular-nums;color:var(--dim);font-size:12px}
+#selInfo b,#timeInfo b{color:var(--txt)}
+#tlScroll{overflow-x:auto;overflow-y:hidden;padding:0 0 6px}
+#timeline{display:block;cursor:crosshair;touch-action:none}
+#sidebar{width:300px;border-left:1px solid var(--line);background:var(--panel);display:flex;flex-direction:column;min-height:0}
+#sidebar h2{font-size:12px;text-transform:uppercase;letter-spacing:1px;color:var(--dim);margin:0;padding:10px 14px 6px;border-bottom:1px solid var(--line)}
+#trackList{overflow-y:auto;flex:0 1 auto;max-height:45%;padding:8px 10px}
+.track{background:var(--panel2);border:1px solid var(--line);border-radius:8px;padding:8px 10px;margin-bottom:8px}
+.track .row1{display:flex;align-items:center;gap:6px}
+.track .name{flex:1;font-weight:600;font-size:13px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.track .meta{color:var(--dim);font-size:11px;font-variant-numeric:tabular-nums;margin:3px 0 5px}
+.track .vol{display:flex;align-items:center;gap:6px;font-size:11px;color:var(--dim)}
+.track .vol input{flex:1}
+#logBox{flex:1;overflow-y:auto;padding:8px 14px;font-size:12px;color:var(--dim);border-top:1px solid var(--line)}
+#logBox div{margin-bottom:3px}
+#logBox .ok{color:var(--ok)} #logBox .err{color:var(--danger)} #logBox .hi{color:var(--acc)}
+#exportOverlay{position:fixed;inset:0;background:rgba(5,8,13,.88);display:none;align-items:center;justify-content:center;z-index:50}
+#exportCard{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:26px 30px;width:min(520px,90vw);text-align:center}
+#exportBarWrap{height:10px;background:var(--panel2);border-radius:6px;overflow:hidden;margin:16px 0}
+#exportBar{height:100%;width:0;background:var(--acc);transition:width .2s}
+#exportResult{display:none;margin-top:10px}
+#exportResult video{width:100%;border-radius:8px;margin-bottom:10px;background:#000}
+.note{color:var(--dim);font-size:12px}
+</style>
+</head>
+<body>
+<header>
+  <h1>🎞 ClipForge</h1>
+  <input type="file" id="videoFile" accept="video/*" hidden>
+  <input type="file" id="audioFile" accept="audio/*" hidden>
+  <button id="btnOpenVideo" class="primary">📂 Open Video</button>
+  <button id="btnOpenAudio" disabled>🎵 Add Audio @ Playhead</button>
+  <span class="spacer"></span>
+  <span class="note">Exports render in real time (WebM)</span>
+  <button id="btnExport" class="primary" disabled>⬇ Export Video</button>
+</header>
+
+<main>
+  <div id="left">
+    <div id="stage">
+      <video id="video" playsinline></video>
+      <div id="emptyState">
+        <div class="big">🎬</div>
+        <div><b>Open a video file to start editing</b></div>
+        <div>Everything runs locally in your browser — nothing is uploaded.</div>
+      </div>
+    </div>
+    <div id="transport">
+      <button id="btnPlay" disabled>▶ Play (cuts applied)</button>
+      <button id="btnStop" disabled>⏹ Stop</button>
+      <span class="time">Playhead <b id="timeInfo">00:00.00</b></span>
+      <span class="time">Sel <b id="selInfo">—</b></span>
+    </div>
+    <div id="timelineSection">
+      <div id="tlToolbar">
+        <div class="grp">
+          <button id="btnIn" class="small" disabled>Mark In (I)</button>
+          <button id="btnOut" class="small" disabled>Mark Out (O)</button>
+          <button id="btnClearSel" class="small" disabled>Clear Sel</button>
+        </div>
+        <div class="grp">
+          <button id="btnCut" class="small danger" disabled>✂ Cut Frames (X)</button>
+          <button id="btnMute" class="small danger" disabled>🔇 Mute Audio (M)</button>
+          <button id="btnUnmute" class="small" disabled>🔊 Unmute</button>
+        </div>
+        <div class="grp">
+          <button id="btnRip" class="small" disabled>🎧 Rip Audio → WAV</button>
+          <label class="chk"><input type="checkbox" id="ripRemove"> also remove from track</label>
+        </div>
+        <div class="grp">
+          <button id="btnUndo" class="small" disabled>↩ Undo</button>
+        </div>
+        <div class="grp">
+          <span class="note">fps</span><input type="number" id="fps" value="30" min="1" max="120" step="1" style="width:52px">
+          <span class="note">Zoom</span><input type="range" id="zoom" min="4" max="240" value="60" style="width:130px">
+        </div>
+      </div>
+      <div id="tlScroll"><canvas id="timeline" height="120"></canvas></div>
+    </div>
+  </div>
+
+  <div id="sidebar">
+    <h2>Audio Tracks</h2>
+    <div id="trackList"><div class="note" style="padding:4px">No added audio tracks. Use “Add Audio @ Playhead”.</div></div>
+    <h2>Log</h2>
+    <div id="logBox"></div>
+  </div>
+</main>
+
+<div id="exportOverlay">
+  <div id="exportCard">
+    <h3 style="margin:0 0 4px">Exporting…</h3>
+    <div class="note">Rendering kept segments + mixed audio in real time. Please keep this tab visible.</div>
+    <div id="exportBarWrap"><div id="exportBar"></div></div>
+    <div id="exportPct" class="note">0%</div>
+    <div id="exportResult">
+      <video id="exportPreview" controls></video>
+      <a id="exportDownload" class="primary" style="display:inline-block;padding:8px 16px;background:var(--acc);color:#08111f;border-radius:6px;text-decoration:none;font-weight:600" download="clipforge-edit.webm">⬇ Download WebM</a>
+    </div>
+  </div>
+</div>
+
+<script id="core">
+/* ===== Pure helpers (no DOM) — also unit-tested ===== */
+function snapFrame(t, fps){ const f = 1/fps; return Math.round(t/f)*f; }
+function fmtTime(t, fps){
+  if (t < 0) t = 0;
+  const m = Math.floor(t/60), s = Math.floor(t%60), fr = Math.round((t - Math.floor(t))*fps);
+  const f = (fps>99?100:fps) <= fr ? fps-1 : fr;
+  return String(m).padStart(2,'0')+':'+String(s).padStart(2,'0')+'.'+String(f).padStart(2,'0');
+}
+function cutSegments(segments, a, b){
+  const out = [];
+  for (const s of segments){
+    if (b <= s.start + 1e-9 || a >= s.end - 1e-9){ out.push({start:s.start, end:s.end}); continue; }
+    if (a > s.start + 1e-9) out.push({start:s.start, end:a});
+    if (b < s.end - 1e-9) out.push({start:b, end:s.end});
+  }
+  return out.filter(s => s.end - s.start > 1e-6);
+}
+function addMutedRange(ranges, a, b){
+  const rs = ranges.map(r=>[r.start,r.end]).concat([[a,b]]).sort((x,y)=>x[0]-y[0]);
+  const out = [];
+  for (const [s,e] of rs){
+    if (out.length && s <= out[out.length-1][1] + 1e-9) out[out.length-1][1] = Math.max(out[out.length-1][1], e);
+    else out.push([s,e]);
+  }
+  return out.map(([s,e])=>({start:s,end:e}));
+}
+function removeMutedRange(ranges, a, b){
+  const out = [];
+  for (const r of ranges){
+    if (b <= r.start + 1e-9 || a >= r.end - 1e-9){ out.push(r); continue; }
+    if (a > r.start + 1e-9) out.push({start:r.start, end:a});
+    if (b < r.end - 1e-9) out.push({start:b, end:r.end});
+  }
+  return out;
+}
+function unmutedSubranges(a, b, mutedRanges){
+  const cuts = mutedRanges
+    .filter(r => r.end > a + 1e-9 && r.start < b - 1e-9)
+    .map(r => [Math.max(r.start,a), Math.min(r.end,b)])
+    .sort((x,y)=>x[0]-y[0]);
+  const out = []; let cur = a;
+  for (const [c,d] of cuts){ if (c > cur + 1e-9) out.push([cur,c]); cur = Math.max(cur,d); }
+  if (cur < b - 1e-9) out.push([cur,b]);
+  return out;
+}
+/* Audio events for one kept segment played from time `from`.
+   `when` is relative to the wall-clock moment the segment starts. */
+function eventsForSegment(seg, from, audioBuffer, mutedRanges, tracks){
+  const ev = [];
+  if (audioBuffer){
+    for (const [a,b] of unmutedSubranges(from, seg.end, mutedRanges)){
+      ev.push({when:a-from, offset:a, dur:b-a, gain:1, src:'original'});
+    }
+  }
+  for (const tr of tracks){
+    const t1 = tr.start + tr.buffer.duration;
+    const a = Math.max(tr.start, from), b = Math.min(t1, seg.end);
+    if (b - a > 1e-4) ev.push({when:a-from, offset:a-tr.start, dur:b-a, gain:tr.volume, src:tr.name});
+  }
+  return ev;
+}
+function timelineTotal(segments){ return segments.reduce((a,s)=>a+(s.end-s.start),0); }
+function segmentIndexAt(segments, t){
+  for (let i=0;i<segments.length;i++){ if (t >= segments[i].start - 1e-9 && t < segments[i].end - 1e-9) return i; }
+  for (let i=0;i<segments.length;i++){ if (segments[i].start >= t) return i; }
+  return -1;
+}
+function sliceBuffer(audioBuffer, ac, a, b){
+  const sr = audioBuffer.sampleRate;
+  const s0 = Math.max(0, Math.round(a*sr));
+  const len = Math.max(1, Math.min(audioBuffer.length - s0, Math.round((b-a)*sr)));
+  const out = ac.createBuffer(audioBuffer.numberOfChannels, len, sr);
+  for (let c=0; c<audioBuffer.numberOfChannels; c++){
+    out.getChannelData(c).set(audioBuffer.getChannelData(c).subarray(s0, s0+len));
+  }
+  return out;
+}
+function encodeWAV(buffer){
+  const nCh = buffer.numberOfChannels, sr = buffer.sampleRate, n = buffer.length;
+  const dataBytes = n*nCh*2;
+  const ab = new ArrayBuffer(44+dataBytes), dv = new DataView(ab);
+  const ws = (o,s)=>{ for (let i=0;i<s.length;i++) dv.setUint8(o+i, s.charCodeAt(i)); };
+  ws(0,'RIFF'); dv.setUint32(4, 36+dataBytes, true); ws(8,'WAVE');
+  ws(12,'fmt '); dv.setUint32(16,16,true); dv.setUint16(20,1,true); dv.setUint16(22,nCh,true);
+  dv.setUint32(24,sr,true); dv.setUint32(28,sr*nCh*2,true); dv.setUint16(32,nCh*2,true); dv.setUint16(34,16,true);
+  ws(36,'data'); dv.setUint32(40,dataBytes,true);
+  const chans = []; for (let c=0;c<nCh;c++) chans.push(buffer.getChannelData(c));
+  let o = 44;
+  for (let i=0;i<n;i++) for (let c=0;c<nCh;c++){
+    let v = chans[c][i]; v = v<-1?-1:(v>1?1:v);
+    dv.setInt16(o, v<0 ? v*0x8000 : v*0x7fff, true); o += 2;
+  }
+  return new Blob([ab], {type:'audio/wav'});
+}
+function computePeaks(buffer, buckets){
+  buckets = buckets || 4000;
+  const n = buffer.length, step = Math.max(1, Math.floor(n/buckets));
+  const peaks = new Float32Array(buckets*2);
+  const chCount = buffer.numberOfChannels;
+  for (let b=0; b<buckets; b++){
+    let mn = 1, mx = -1;
+    const s = b*step, e = Math.min(n, s+step);
+    if (s >= n){ peaks[b*2]=0; peaks[b*2+1]=0; continue; }
+    for (let c=0;c<chCount;c++){
+      const d = buffer.getChannelData(c);
+      for (let i=s;i<e;i+=1){ const v=d[i]; if(v<mn)mn=v; if(v>mx)mx=v; }
+    }
+    peaks[b*2]=mn; peaks[b*2+1]=mx;
+  }
+  return {peaks, buckets, duration: buffer.duration};
+}
+</script>
+
+<script>
+
+/* ===== UI / App state ===== */
+const $ = id => document.getElementById(id);
+const video = $('video'), timeline = $('timeline'), tlctx = timeline.getContext('2d');
+
+let fileURL = null;
+let audioBuffer = null;          // decoded original audio
+let ac = null;                   // AudioContext
+let segments = [];               // kept video segments [{start,end}] in source time
+let mutedRanges = [];            // [{start,end}] muted parts of original audio
+let tracks = [];                 // added audio tracks {id,name,start,buffer,volume}
+let sel = null;                  // {a,b} selection in source seconds
+let playhead = 0;                // source seconds
+let playing = null;              // active playback state
+let undoStack = [];
+let peaks = null;                // waveform peaks of original audio
+let peaksTracks = new Map();     // trackId -> peaks
+
+function log(msg, cls){
+  const d = document.createElement('div');
+  d.textContent = msg; if (cls) d.className = cls;
+  $('logBox').prepend(d);
+}
+
+function snapshot(){
+  undoStack.push({
+    segments: segments.map(s=>({...s})),
+    mutedRanges: mutedRanges.map(r=>({...r})),
+    tracks: tracks.map(t=>({...t})),
+    sel: sel ? {...sel} : null
+  });
+  if (undoStack.length > 50) undoStack.shift();
+}
+function restore(st){
+  segments = st.segments; mutedRanges = st.mutedRanges; tracks = st.tracks; sel = st.sel;
+  playhead = Math.min(playhead, totalDuration());
+  renderTracks(); drawTimeline(); updateUI();
+}
+
+/* Open video */
+$('btnOpenVideo').onclick = () => $('videoFile').click();
+$('videoFile').onchange = async e => {
+  const f = e.target.files[0]; if (!f) return;
+  if (fileURL) URL.revokeObjectURL(fileURL);
+  fileURL = URL.createObjectURL(f);
+  video.src = fileURL; video.style.display = 'block';
+  $('emptyState').style.display = 'none';
+  await new Promise(r => video.onloadedmetadata = r);
+  segments = [{start:0, end:video.duration}];
+  mutedRanges = []; tracks = []; sel = null; playhead = 0; undoStack = [];
+  peaks = null; peaksTracks = new Map();
+  try {
+    ac = ac || new (window.AudioContext||window.webkitAudioContext)();
+    const ab = await f.arrayBuffer();
+    audioBuffer = await ac.decodeAudioData(ab);
+    peaks = computePeaks(audioBuffer, Math.max(2000, Math.round(video.duration*80)));
+    log(`Loaded "${f.name}" — ${fmtTime(video.duration,30)} · audio ${audioBuffer.numberOfChannels}ch @ ${audioBuffer.sampleRate}Hz`, 'ok');
+  } catch(err){
+    audioBuffer = null;
+    log('Could not decode audio track (video will be silent): ' + err.message, 'err');
+  }
+  $('btnExport').disabled = false;
+  drawTimeline(); renderTracks(); updateUI();
+};
+
+/* Add audio track at playhead */
+$('btnOpenAudio').onclick = () => $('audioFile').click();
+$('audioFile').onchange = async e => {
+  const f = e.target.files[0]; if (!f || !ac) return;
+  try {
+    const ab = await f.arrayBuffer();
+    const buf = await ac.decodeAudioData(ab);
+    snapshot();
+    const tr = {id:'t'+Date.now()+Math.random().toString(36).slice(2,6), name:f.name, start:playhead, buffer:buf, volume:1};
+    tracks.push(tr);
+    peaksTracks.set(tr.id, computePeaks(buf, Math.max(600, Math.round(buf.duration*80))));
+    log(`Added audio "${f.name}" at ${fmtTime(tr.start,fps())} (${fmtTime(buf.duration,30)} long)`, 'ok');
+    renderTracks(); drawTimeline(); updateUI();
+  } catch(err){ log('Failed to decode audio: ' + err.message, 'err'); }
+  e.target.value = '';
+};
+
+const fps = () => Math.max(1, Math.round(+$('fps').value || 30));
+const totalDuration = () => video.duration || 0;
+
+/* Selection */
+function markIn(){ sel = {a: snapFrame(playhead, fps()), b: sel ? sel.b : Math.min(totalDuration(), snapFrame(playhead,fps()) + 1/fps())};
+  if (sel.b <= sel.a) sel.b = Math.min(totalDuration(), sel.a + 1/fps()); drawTimeline(); updateUI(); }
+function markOut(){ const b = Math.max(playhead, snapFrame(playhead,fps()));
+  sel = {a: sel ? sel.a : 0, b}; if (sel.b <= sel.a) sel.a = Math.max(0, sel.b - 1/fps());
+  drawTimeline(); updateUI(); }
+$('btnIn').onclick = markIn;
+$('btnOut').onclick = markOut;
+$('btnClearSel').onclick = () => { sel = null; drawTimeline(); updateUI(); };
+
+/* Cut frames: remove selected range from video segments */
+$('btnCut').onclick = () => {
+  if (!sel) return;
+  snapshot();
+  segments = cutSegments(segments, sel.a, sel.b);
+  mutedRanges = removeMutedRange(mutedRanges, sel.a, sel.b); // muted audio gone with frames
+  log(`Cut frames ${fmtTime(sel.a,fps())} → ${fmtTime(sel.b,fps())}`, 'hi');
+  sel = null; playhead = Math.min(playhead, totalDuration());
+  drawTimeline(); renderTracks(); updateUI();
+};
+
+/* Mute / unmute selection's original audio */
+$('btnMute').onclick = () => {
+  if (!sel) return;
+  snapshot();
+  mutedRanges = addMutedRange(mutedRanges, sel.a, sel.b);
+  log(`Muted original audio in ${fmtTime(sel.a,fps())} → ${fmtTime(sel.b,fps())}`, 'hi');
+  drawTimeline(); updateUI();
+};
+$('btnUnmute').onclick = () => {
+  if (!sel) return;
+  snapshot();
+  mutedRanges = removeMutedRange(mutedRanges, sel.a, sel.b);
+  log(`Unmuted ${fmtTime(sel.a,fps())} → ${fmtTime(sel.b,fps())}`, 'hi');
+  drawTimeline(); updateUI();
+};
+
+/* Rip audio: encode selection (unmuted parts) to WAV */
+$('btnRip').onclick = async () => {
+  if (!audioBuffer || !ac || !sel) return;
+  const ranges = unmutedSubranges(sel.a, sel.b, mutedRanges);
+  if (!ranges.length){ log('Nothing to rip — selection is fully muted.', 'err'); return; }
+  const total = ranges.reduce((a,[s,e])=>a+(e-s),0);
+  const sr = audioBuffer.sampleRate;
+  const out = ac.createBuffer(audioBuffer.numberOfChannels, Math.max(1, Math.round(total*sr)), sr);
+  let off = 0;
+  for (const [s,e] of ranges){
+    const s0 = Math.max(0, Math.round(s*sr));
+    const len = Math.min(audioBuffer.length - s0, Math.round((e-s)*sr));
+    if (len <= 0) continue;
+    for (let c=0; c<audioBuffer.numberOfChannels; c++){
+      out.getChannelData(c).set(audioBuffer.getChannelData(c).subarray(s0, s0+len), Math.round(off*sr));
+    }
+    off += (e-s);
+  }
+  const blob = encodeWAV(out);
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url; a.download = 'ripped_audio_' + fmtTime(sel.a,fps()).replaceAll(':','') + '.wav';
+  a.click();
+  setTimeout(()=>URL.revokeObjectURL(url), 5000);
+  log(`Ripped ${fmtTime(total,30)} of audio → WAV download started`, 'ok');
+  if ($('ripRemove').checked){
+    snapshot();
+    mutedRanges = addMutedRange(mutedRanges, sel.a, sel.b);
+    log('Selection also muted on timeline (audio removed from mix).', 'hi');
+    drawTimeline(); updateUI();
+  }
+};
+
+/* Undo */
+$('btnUndo').onclick = () => { const st = undoStack.pop(); if (st){ restore(st); log('Undo', 'hi'); } };
+document.addEventListener('keydown', e => {
+  if (e.target.tagName === 'INPUT') return;
+  const k = e.key.toLowerCase();
+  if (k === 'i') markIn();
+  else if (k === 'o') markOut();
+  else if (k === 'x') $('btnCut').click();
+  else if (k === 'm') (mutedAt(playhead) ? $('btnUnmute') : $('btnMute')).click();
+  else if (k === ' '){ e.preventDefault(); $('btnPlay').click(); }
+});
+
+const mutedAt = t => mutedRanges.some(r => t >= r.start - 1e-9 && t < r.end - 1e-9);
+
+/* ===== Timeline canvas ===== */
+const pxPerSec = () => +$('zoom').value;
+$('zoom').oninput = drawTimeline;
+
+function drawTimeline(){
+  const dur = Math.max(totalDuration(), tracks.reduce((m,t)=>Math.max(m, t.start + t.buffer.duration), 0), 1);
+  const w = Math.max(timeline.parentElement.clientWidth, Math.ceil(dur * pxPerSec()) + 40);
+  const dpr = window.devicePixelRatio || 1;
+  timeline.width = w * dpr; timeline.height = 120 * dpr;
+  timeline.style.width = w + 'px'; timeline.style.height = '120px';
+  tlctx.setTransform(dpr,0,0,dpr,0,0);
+
+  tlctx.fillStyle = '#131824'; tlctx.fillRect(0,0,w,120);
+  // ruler
+  tlctx.fillStyle = '#1d2432'; tlctx.fillRect(0,0,w,18);
+  const step = pxPerSec() > 120 ? 1 : pxPerSec() > 40 ? 5 : pxPerSec() > 12 ? 10 : 30;
+  tlctx.font = '10px system-ui'; tlctx.fillStyle = '#8b98ad'; tlctx.strokeStyle = '#2a3242';
+  for (let s = 0; s <= dur; s += step){
+    const x = s * pxPerSec();
+    tlctx.beginPath(); tlctx.moveTo(x, 18); tlctx.lineTo(x, 120); tlctx.stroke();
+    tlctx.fillText(fmtTime(s, fps()), x+3, 12);
+  }
+  // video track
+  tlctx.fillStyle = '#2f3a4e'; tlctx.fillRect(0, 20, w, 44);
+  // kept segments
+  for (const s of segments){
+    const x0 = s.start*pxPerSec(), x1 = s.end*pxPerSec();
+    tlctx.fillStyle = '#3b6ea5'; tlctx.fillRect(x0, 20, x1-x0, 44);
+    tlctx.fillStyle = 'rgba(255,255,255,.08)';
+    tlctx.fillRect(x0, 20, x1-x0, 44);
+  }
+  // waveform of original audio inside video track (unmuted = visible)
+  if (peaks){
+    tlctx.strokeStyle = '#9fd0ff';
+    const mid = 42, amp = 20;
+    for (let x = 0; x < w; x++){
+      const t = x / pxPerSec(); if (t > totalDuration()) break;
+      const b = Math.min(peaks.buckets-1, Math.floor(t/totalDuration()*peaks.buckets));
+      if (mutedAt(t)) continue;
+      const mn = peaks.peaks[b*2], mx = peaks.peaks[b*2+1];
+      tlctx.beginPath();
+      tlctx.moveTo(x+0.5, mid - mx*amp); tlctx.lineTo(x+0.5, mid - mn*amp);
+      tlctx.stroke();
+    }
+    // muted ranges overlay
+    for (const r of mutedRanges){
+      const x0 = r.start*pxPerSec(), x1 = r.end*pxPerSec();
+      tlctx.fillStyle = 'rgba(239,68,68,.22)'; tlctx.fillRect(x0, 20, x1-x0, 44);
+    }
+  }
+  // added tracks
+  let y = 68;
+  for (const tr of tracks){
+    tlctx.fillStyle = '#3d4b63'; tlctx.fillRect(0, y, w, 22);
+    const x0 = tr.start*pxPerSec(), x1 = (tr.start + tr.buffer.duration)*pxPerSec();
+    tlctx.fillStyle = '#4f9cf9'; tlctx.fillRect(x0, y+2, Math.max(2,x1-x0), 18);
+    const pk = peaksTracks.get(tr.id);
+    if (pk){
+      tlctx.strokeStyle = 'rgba(8,17,31,.8)';
+      for (let x = Math.max(0,x0); x < Math.min(w,x1); x++){
+        const t = (x - x0)/pxPerSec();
+        const b = Math.min(pk.buckets-1, Math.floor(t/tr.buffer.duration*pk.buckets));
+        const mn = pk.peaks[b*2], mx = pk.peaks[b*2+1];
+        tlctx.beginPath();
+        tlctx.moveTo(x+0.5, y+11 - mx*8); tlctx.lineTo(x+0.5, y+11 - mn*8);
+        tlctx.stroke();
+      }
+    }
+    tlctx.fillStyle = '#08111f'; tlctx.font = '10px system-ui';
+    tlctx.fillText(tr.name.slice(0, Math.floor((x1-x0)/7)), x0+4, y+14);
+    y += 24;
+  }
+  // selection
+  if (sel){
+    const x0 = sel.a*pxPerSec(), x1 = sel.b*pxPerSec();
+    tlctx.fillStyle = 'rgba(249,115,22,.22)'; tlctx.fillRect(x0, 0, x1-x0, 120);
+    tlctx.strokeStyle = '#f97316'; tlctx.lineWidth = 2;
+    tlctx.beginPath(); tlctx.moveTo(x0,0); tlctx.lineTo(x0,120); tlctx.moveTo(x1,0); tlctx.lineTo(x1,120); tlctx.stroke();
+    tlctx.lineWidth = 1;
+  }
+  // playhead
+  const px = playhead*pxPerSec();
+  tlctx.strokeStyle = '#fff';
+  tlctx.beginPath(); tlctx.moveTo(px,0); tlctx.lineTo(px,120); tlctx.stroke();
+}
+
+function seek(clientX){
+  const r = timeline.getBoundingClientRect();
+  const t = Math.max(0, Math.min(totalDuration(), (clientX - r.left + timeline.parentElement.scrollLeft) / pxPerSec()));
+  return t;
+}
+let dragging = false;
+timeline.addEventListener('pointerdown', e => {
+  if (!video.duration) return;
+  dragging = true; timeline.setPointerCapture(e.pointerId);
+  stopPlayback();
+  playhead = snapFrame(seek(e.clientX), fps());
+  video.currentTime = playhead; drawTimeline(); updateUI();
+});
+timeline.addEventListener('pointermove', e => {
+  if (!dragging) return;
+  playhead = snapFrame(seek(e.clientX), fps());
+  video.currentTime = playhead; drawTimeline(); updateUI();
+});
+timeline.addEventListener('pointerup', () => dragging = false);
+
+/* ===== Playback (cuts applied) ===== */
+$('btnPlay').onclick = () => playing ? stopPlayback() : startPlayback();
+$('btnStop').onclick = stopPlayback;
+
+function startPlayback(){
+  if (!video.duration) return;
+  const idx = segmentIndexAt(segments, playhead);
+  if (idx < 0){ log('Playhead outside kept segments.', 'err'); return; }
+  ac = ac || new (window.AudioContext||window.webkitAudioContext)();
+  if (ac.state === 'suspended') ac.resume();
+  playing = { segIdx: idx, ac, nodes: [] };
+  video.currentTime = segments[idx].start;
+  video.muted = true; // audio goes through WebAudio mix
+  const t0 = ac.currentTime + 0.08;
+  scheduleSegment(idx, t0);
+  video.playbackRate = 1;
+  video.play();
+  playing.t0 = t0;
+  $('btnPlay').textContent = '⏸ Pause (cuts applied)';
+  video.ontimeupdate = () => {
+    if (!playing) return;
+    const seg = segments[playing.segIdx];
+    if (video.currentTime >= seg.end - 0.02){
+      if (playing.segIdx + 1 < segments.length){
+        playing.segIdx++;
+        const ns = segments[playing.segIdx];
+        video.currentTime = ns.start;
+        scheduleSegment(playing.segIdx, ac.currentTime + 0.08);
+        video.play();
+      } else { stopPlayback(); }
+    }
+    playhead = video.currentTime;
+    $('timeInfo').textContent = fmtTime(playhead, fps());
+    drawTimeline();
+  };
+}
+
+function scheduleSegment(idx, t0){
+  const {ac} = playing;
+  const seg = segments[idx];
+  const from = segments[idx].start;
+  const evs = eventsForSegment(seg, from, audioBuffer, mutedRanges, tracks);
+  for (const ev of evs){
+    if (ev.src === 'original'){
+      const src = ac.createBufferSource();
+      src.buffer = sliceBuffer(audioBuffer, ac, ev.offset, ev.offset + ev.dur);
+      const g = ac.createGain(); g.gain.value = ev.gain;
+      src.connect(g).connect(ac.destination);
+      src.start(t0 + ev.when);
+      playing.nodes.push(src);
+    } else {
+      const tr = tracks.find(t=>t.name === ev.src);
+      const src = ac.createBufferSource();
+      src.buffer = sliceBuffer(tr.buffer, ac, ev.offset, ev.offset + ev.dur);
+      const g = ac.createGain(); g.gain.value = ev.gain;
+      src.connect(g).connect(ac.destination);
+      src.start(t0 + ev.when);
+      playing.nodes.push(src);
+    }
+  }
+}
+
+function stopPlayback(){
+  if (playing){
+    playing.nodes.forEach(n => { try{ n.stop(); }catch(_){} });
+    playing = null;
+  }
+  video.pause(); video.muted = false; video.ontimeupdate = null;
+  $('btnPlay').textContent = '▶ Play (cuts applied)';
+  if (video.duration){ playhead = Math.min(playhead, totalDuration()); video.currentTime = playhead; }
+  drawTimeline(); updateUI();
+}
+video.addEventListener('ended', () => { if (playing) stopPlayback(); });
+
+/* ===== Track list UI ===== */
+function renderTracks(){
+  const el = $('trackList');
+  el.innerHTML = '';
+  if (!tracks.length){ el.innerHTML = '<div class="note" style="padding:4px">No added audio tracks. Use “Add Audio @ Playhead”.</div>'; return; }
+  tracks.forEach((tr, i) => {
+    const d = document.createElement('div'); d.className = 'track';
+    d.innerHTML = `
+      <div class="row1"><span class="name" title="${tr.name}">🎵 ${tr.name}</span>
+        <button class="small" data-act="sel">⇤ Select</button>
+        <button class="small danger" data-act="del">✕</button></div>
+      <div class="meta">@ ${fmtTime(tr.start,30)} · ${fmtTime(tr.buffer.duration,30)}</div>
+      <div class="vol"><span>🔊</span><input type="range" min="0" max="1.5" step="0.05" value="${tr.volume}"><span class="v">${Math.round(tr.volume*100)}%</span></div>`;
+    d.querySelector('[data-act=del]').onclick = () => { snapshot(); tracks.splice(i,1); log(`Removed track "${tr.name}"`,'hi'); renderTracks(); drawTimeline(); updateUI(); };
+    d.querySelector('[data-act=sel]').onclick = () => { playhead = tr.start; video.currentTime = playhead; drawTimeline(); updateUI(); };
+    const vol = d.querySelector('input[type=range]');
+    vol.oninput = () => { tr.volume = +vol.value; d.querySelector('.v').textContent = Math.round(tr.volume*100)+'%'; };
+    el.appendChild(d);
+  });
+}
+
+/* ===== UI state ===== */
+function updateUI(){
+  const has = !!video.duration;
+  $('btnOpenAudio').disabled = !has || !audioBuffer;
+  $('btnIn').disabled = $('btnOut').disabled = !has;
+  $('btnClearSel').disabled = !sel;
+  $('btnCut').disabled = !sel;
+  const canMute = has && sel && audioBuffer;
+  $('btnMute').disabled = $('btnUnmute').disabled = !canMute;
+  $('btnRip').disabled = !canMute;
+  $('btnUndo').disabled = !undoStack.length;
+  $('btnPlay').disabled = $('btnStop').disabled = !has;
+  $('timeInfo').textContent = fmtTime(playhead, fps());
+  $('selInfo').textContent = sel ? `${fmtTime(sel.a,fps())} → ${fmtTime(sel.b,fps())} (${fmtTime(sel.b-sel.a,fps())})` : '—';
+}
+
+/* ===== Export ===== */
+$('btnExport').onclick = async () => {
+  if (!video.duration || !segments.length) return;
+  stopPlayback();
+  const ov = $('exportOverlay'); ov.style.display = 'flex';
+  $('exportResult').style.display = 'none';
+  const fpsv = fps();
+  const cv = document.createElement('canvas');
+  cv.width = video.videoWidth || 1280; cv.height = video.videoHeight || 720;
+  const cx = cv.getContext('2d');
+  ac = ac || new (window.AudioContext||window.webkitAudioContext)();
+  if (ac.state === 'suspended') await ac.resume();
+  const dest = ac.createMediaStreamDestination();
+  const mixed = [];
+
+  // Manual frame capture: captureStream(0) + track.requestFrame() per repaint.
+  // Fixed-fps auto capture combined with a static canvas yielded single-frame files.
+  let stream, vtrack = null;
+  try {
+    stream = cv.captureStream(0);
+    vtrack = stream.getVideoTracks()[0];
+    if (!vtrack || typeof vtrack.requestFrame !== 'function') throw new Error('manual capture unsupported');
+  } catch (e) {
+    stream = cv.captureStream(fpsv);
+    vtrack = null;
+  }
+  // mix original (unmuted) + tracks
+  const total = timelineTotal(segments);
+  let tCursor = 0; // timeline position
+  let wall = ac.currentTime + 0.15;
+  for (const seg of segments){
+    const evs = eventsForSegment(seg, seg.start, audioBuffer, mutedRanges, tracks);
+    for (const ev of evs){
+      const src = ac.createBufferSource();
+      if (ev.src === 'original'){
+        src.buffer = sliceBuffer(audioBuffer, ac, ev.offset, ev.offset+ev.dur);
+      } else {
+        const tr = tracks.find(t=>t.name===ev.src);
+        src.buffer = sliceBuffer(tr.buffer, ac, ev.offset, ev.offset+ev.dur);
+      }
+      const g = ac.createGain(); g.gain.value = ev.gain;
+      src.connect(g).connect(dest);
+      src.start(wall + (seg.start - seg.start) + ev.when + (tCursor)); // ev.when is relative to seg.start
+      mixed.push(src);
+    }
+    tCursor += (seg.end - seg.start);
+  }
+  // note: audio scheduled relative to each segment's timeline start
+  if (mixed.length) dest.stream.getAudioTracks().forEach(t => stream.addTrack(t));
+  else stream.getAudioTracks().forEach(t => stream.removeTrack(t));
+
+  const mime = MediaRecorder.isTypeSupported('video/webm;codecs=vp9,opus') ? 'video/webm;codecs=vp9,opus'
+             : MediaRecorder.isTypeSupported('video/webm;codecs=vp8,opus') ? 'video/webm;codecs=vp8,opus'
+             : 'video/webm';
+  const rec = new MediaRecorder(stream, {mimeType: mime, videoBitsPerSecond: 6_000_000});
+  const chunks = [];
+  rec.ondataavailable = e => { if (e.data.size) chunks.push(e.data); };
+
+  const done = new Promise(res => rec.onstop = res);
+  rec.start(250);
+
+  // Draw loop in real time: the video element itself PLAYS (muted) through each
+  // kept segment while rAF repaints the canvas, and every repaint is pushed to
+  // the recorder via track.requestFrame(). The old loop kept the video paused
+  // and redrew one identical frame on a wall-clock timer, so the encoder
+  // emitted exactly one frame.
+  let canceled = false;
+  video.muted = true;
+  video.playbackRate = 1;
+  const seekTo = t => new Promise(r => {
+    if (Math.abs(video.currentTime - t) < 1e-6){ r(); return; }
+    const h = () => { video.removeEventListener('seeked', h); r(); };
+    video.addEventListener('seeked', h);
+    video.currentTime = t;
+  });
+  for (let i = 0; i < segments.length && !canceled; i++){
+    const seg = segments[i];
+    await seekTo(seg.start);
+    try { await video.play(); } catch(_){}
+    const segWall = performance.now();
+    await new Promise(res => {
+      const tick = () => {
+        const t = Math.max(0, Math.min(video.currentTime, seg.end) - seg.start);
+        cx.drawImage(video, 0, 0, cv.width, cv.height);
+        if (vtrack) vtrack.requestFrame();
+        const p = (timelineSegmentsBefore(i) + t) / total;
+        $('exportBar').style.width = (p*100).toFixed(1)+'%';
+        $('exportPct').textContent = (p*100).toFixed(1)+'%';
+        if (canceled || video.ended || video.currentTime >= seg.end - 0.02
+            || (video.paused && performance.now() - segWall > 1500)){ res(); return; }
+        requestAnimationFrame(tick);
+      };
+      tick();
+    });
+    video.pause();
+  }
+  // push one final frame so the last timestamp lands in the file
+  try { cx.drawImage(video, 0, 0, cv.width, cv.height); if (vtrack) vtrack.requestFrame(); } catch(_){}
+  rec.stop();
+  mixed.forEach(n => { try{ n.stop(); }catch(_){} });
+  await done;
+  video.muted = false;
+  video.currentTime = playhead;
+
+  if (canceled){ ov.style.display = 'none'; return; }
+  const blob = new Blob(chunks, {type:'video/webm'});
+  const url = URL.createObjectURL(blob);
+  $('exportPreview').src = url;
+  $('exportDownload').href = url;
+  $('exportResult').style.display = 'block';
+  $('exportBar').style.width = '100%';
+  $('exportPct').textContent = 'Done — ' + (blob.size/1048576).toFixed(1) + ' MB WebM';
+  log(`Export complete: ${fmtTime(total, fpsv)} → ${(blob.size/1048576).toFixed(1)} MB`, 'ok');
+  ov.querySelector('h3').textContent = 'Export ready';
+};
+function timelineSegmentsBefore(i){ let a=0; for (let k=0;k<i;k++) a += segments[k].end-segments[k].start; return a; }
+
+window.addEventListener('resize', drawTimeline);
+log('ClipForge ready. Open a video to begin.', 'hi');
+updateUI();
+
+</script>
+<script type="module" src="https://static.cloudflareinsights.com/beacon.min.js/vce701823e78c4301a35b7e07294d87301792088814092" integrity="sha512-UKNk8GbxkABxKcXYuLkO16EleLGUkcvJWtpSNmExE0Too3ZaFAxTscNWEc1OdAv5/BikHawapSCaiD2XCmp+Bw==" data-cf-beacon='{"version":"2024.11.0","token":"4edd5f8ec12a48cfa682ab8261b80a79","spa":2}' crossorigin="anonymous"></script>
+</body>
+</html>

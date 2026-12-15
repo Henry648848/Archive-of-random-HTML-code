@@ -1,0 +1,687 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Audio Merger</title>
+<style>
+  :root{
+    --bg:#0f1220; --card:#1a1f33; --card2:#232a45; --line:#31395c;
+    --txt:#e8ebf7; --dim:#9aa3c7; --acc:#7c9bff; --acc2:#4f7cff;
+    --ok:#5dd39e; --warn:#ffb454; --err:#ff6b6b;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;padding:24px 16px 64px;background:linear-gradient(180deg,#0f1220 0%,#141830 100%);
+       color:var(--txt);font:15px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;}
+  main{max-width:860px;margin:0 auto}
+  h1{font-size:26px;margin:0 0 4px}
+  h2{font-size:16px;margin:0 0 12px;color:var(--acc)}
+  .sub{color:var(--dim);margin:0 0 20px}
+  section.card, #dropzone{background:var(--card);border:1px solid var(--line);border-radius:12px;
+       padding:16px 18px;margin-bottom:16px}
+  #dropzone{text-align:center;padding:34px 18px;border-style:dashed;border-width:2px;cursor:pointer;
+       transition:border-color .2s, background .2s}
+  #dropzone.drag{border-color:var(--acc);background:#1c2440}
+  button{background:var(--acc2);color:#fff;border:0;border-radius:8px;padding:9px 16px;font-size:14px;
+       cursor:pointer;font-weight:600}
+  button:hover{filter:brightness(1.12)}
+  button:disabled{opacity:.45;cursor:not-allowed}
+  button.ghost{background:var(--card2);border:1px solid var(--line)}
+  #trackList{list-style:none;margin:0;padding:0;max-height:420px;overflow-y:auto}
+  #trackList li{display:flex;align-items:center;gap:10px;padding:8px 10px;border-bottom:1px solid var(--line)}
+  #trackList li:last-child{border-bottom:0}
+  #trackList .num{color:var(--dim);width:30px;text-align:right;flex:none;font-variant-numeric:tabular-nums}
+  #trackList .name{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  #trackList .dur{color:var(--dim);flex:none;font-variant-numeric:tabular-nums}
+  #trackList .stat{flex:none;color:var(--dim);font-size:12px}
+  #trackList .stat.ok{color:var(--ok)}
+  #trackList .stat.err{color:var(--err)}
+  #trackList button.mini{padding:3px 8px;font-size:12px;border-radius:6px;background:var(--card2);
+       border:1px solid var(--line)}
+  #trackList button.mini.star.active{color:var(--warn);border-color:var(--warn)}
+  .row{display:flex;flex-wrap:wrap;gap:18px;align-items:center}
+  label{display:flex;flex-direction:column;gap:5px;font-size:13px;color:var(--dim)}
+  label.check{flex-direction:row;align-items:center;gap:8px;color:var(--txt)}
+  input[type=range]{width:190px;accent-color:var(--acc2)}
+  select{background:var(--card2);color:var(--txt);border:1px solid var(--line);border-radius:6px;padding:6px 8px}
+  .val{color:var(--txt);font-variant-numeric:tabular-nums}
+  .hint{color:var(--dim);font-size:12.5px;margin:8px 0 0}
+  .pill{background:var(--card2);border:1px solid var(--line);border-radius:20px;padding:2px 10px;
+       font-size:12px;color:var(--dim);font-weight:400}
+  .grid{display:flex;flex-wrap:wrap;gap:18px;margin-top:14px}
+  #mergeBtn{width:100%;padding:14px;font-size:16px;margin-bottom:14px}
+  progress{flex:1;height:10px;width:100%;accent-color:var(--acc2)}
+  #progressWrap{display:flex;align-items:center;gap:10px;margin-bottom:10px}
+  .warn{color:var(--warn);font-size:13px}
+  .done{color:var(--ok);font-size:14px}
+  #downloadLink{display:inline-block;margin-top:8px;color:var(--acc);font-weight:600}
+</style>
+</head>
+<body>
+<main>
+  <h1>🎵 Audio Merger</h1>
+  <p class="sub">Splice any number of tracks — 43, 100, more — into one file, with optional background music.
+  Everything runs locally in your browser. No uploads, no server.</p>
+
+  <section id="dropzone">
+    <p style="margin:0 0 10px"><strong>Drop audio files here</strong></p>
+    <button id="pickBtn" type="button">Choose files</button>
+    <input type="file" id="fileInput" multiple hidden
+           accept="audio/*,.mp3,.wav,.ogg,.oga,.m4a,.aac,.flac,.opus,.aif,.aiff,.webm,.wma">
+    <p class="hint">MP3 · WAV · OGG · M4A · AAC · FLAC · OPUS · AIFF … — order can be changed below</p>
+  </section>
+
+  <section class="card" id="listSection" hidden>
+    <h2>Tracks <span class="pill" id="trackCount">0 files</span></h2>
+    <ul id="trackList"></ul>
+  </section>
+
+  <section class="card">
+    <h2>Splicing</h2>
+    <div class="row">
+      <label>Gap between tracks
+        <span><input type="range" id="gap" min="0" max="10" step="0.1" value="0"> <span class="val" id="gapVal">0.0 s</span></span>
+      </label>
+      <label>Crossfade (overlapping blend)
+        <span><input type="range" id="xf" min="0" max="15" step="0.1" value="0"> <span class="val" id="xfVal">0.0 s</span></span>
+      </label>
+    </div>
+    <p class="hint">Gap and crossfade are mutually exclusive — when crossfade &gt; 0 the gap is ignored and adjacent tracks overlap.</p>
+  </section>
+
+  <section class="card">
+    <h2>Background music <span class="pill" id="bgName">none</span></h2>
+    <div class="row">
+      <button id="bgPickBtn" type="button" class="ghost">Upload background file…</button>
+      <input type="file" id="bgFile" accept="audio/*" hidden>
+      <button id="bgClear" type="button" class="ghost" hidden>Remove background</button>
+    </div>
+    <p class="hint">Or click the ★ button next to any track in the list above to use it as background.</p>
+    <div class="grid">
+      <label>Volume
+        <span><input type="range" id="bgVol" min="0" max="1" step="0.01" value="0.3"> <span class="val" id="bgVolVal">30%</span></span>
+      </label>
+      <label>Fade in
+        <span><input type="range" id="bgFadeIn" min="0" max="20" step="0.5" value="0"> <span class="val" id="bgFadeInVal">0 s</span></span>
+      </label>
+      <label>Fade out
+        <span><input type="range" id="bgFadeOut" min="0" max="20" step="0.5" value="0"> <span class="val" id="bgFadeOutVal">0 s</span></span>
+      </label>
+      <label class="check"><input type="checkbox" id="bgLoop" checked> Loop background to fill the total length</label>
+    </div>
+  </section>
+
+  <section class="card">
+    <h2>Output</h2>
+    <div class="row">
+      <label>Format
+        <select id="format">
+          <option value="wav">WAV (16-bit PCM)</option>
+          <option value="mp3" id="mp3opt" disabled>MP3 (loading encoder…)</option>
+        </select>
+      </label>
+      <label>Sample rate
+        <select id="rate"><option value="44100">44.1 kHz</option><option value="48000">48 kHz</option></select>
+      </label>
+    </div>
+    <p class="hint" id="estimate">Add tracks to see the estimated result.</p>
+  </section>
+
+  <button id="mergeBtn" type="button" disabled>Merge &amp; download</button>
+  <div id="progressWrap" hidden>
+    <progress id="progress" max="100" value="0"></progress><span class="val" id="progressText"></span>
+  </div>
+  <p id="warning" class="warn" hidden></p>
+  <p id="done" class="done" hidden></p>
+  <a id="downloadLink" hidden>Download merged file</a>
+</main>
+
+<script>
+'use strict';
+/*==PURE==*/
+/* ---------- Pure, testable helpers ---------- */
+function computeStarts(durations, gap, crossfade){
+  const overlap = (gap <= 0.001 && crossfade > 0.001) ? crossfade : 0;
+  const starts = [];
+  let cur = 0;
+  for (let i = 0; i < durations.length; i++){
+    starts.push(cur);
+    cur += durations[i] + gap - (i < durations.length - 1 ? overlap : 0);
+    if (cur < 0) cur = 0;
+  }
+  return { starts: starts, total: cur, overlap: overlap };
+}
+
+function encodeWAV(channels, sampleRate){
+  const numCh = channels.length;
+  const len = channels[0].length;
+  const bytes = 44 + len * numCh * 2;
+  const ab = new ArrayBuffer(bytes);
+  const v = new DataView(ab);
+  const wstr = function(o, s){ for (let i = 0; i < s.length; i++) v.setUint8(o + i, s.charCodeAt(i)); };
+  wstr(0, 'RIFF'); v.setUint32(4, bytes - 8, true); wstr(8, 'WAVE');
+  wstr(12, 'fmt '); v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, numCh, true);
+  v.setUint32(24, sampleRate, true); v.setUint32(28, sampleRate * numCh * 2, true);
+  v.setUint16(32, numCh * 2, true); v.setUint16(34, 16, true);
+  wstr(36, 'data'); v.setUint32(40, len * numCh * 2, true);
+  let o = 44;
+  for (let i = 0; i < len; i++){
+    for (let c = 0; c < numCh; c++){
+      let s = channels[c][i];
+      if (s > 1) s = 1; else if (s < -1) s = -1;
+      v.setInt16(o, s < 0 ? s * 0x8000 : s * 0x7FFF, true);
+      o += 2;
+    }
+  }
+  return ab;
+}
+
+function floatTo16(f){
+  const out = new Int16Array(f.length);
+  for (let i = 0; i < f.length; i++){
+    let s = f[i];
+    if (s > 1) s = 1; else if (s < -1) s = -1;
+    out[i] = s < 0 ? s * 0x8000 : s * 0x7FFF;
+  }
+  return out;
+}
+
+function encodeMP3(audioBuffer, kbps){
+  if (typeof lamejs === 'undefined') throw new Error('MP3 encoder not loaded');
+  const numCh = Math.min(2, audioBuffer.numberOfChannels);
+  const enc = new lamejs.Mp3Encoder(numCh, audioBuffer.sampleRate, kbps || 192);
+  const L = floatTo16(audioBuffer.getChannelData(0));
+  const R = numCh > 1 ? floatTo16(audioBuffer.getChannelData(1)) : null;
+  const chunks = [];
+  const BLOCK = 1152 * 20;
+  for (let i = 0; i < L.length; i += BLOCK){
+    const sub = R ? enc.encodeBuffer(L.subarray(i, i + BLOCK), R.subarray(i, i + BLOCK))
+                  : enc.encodeBuffer(L.subarray(i, i + BLOCK));
+    if (sub.length > 0) chunks.push(new Uint8Array(sub));
+  }
+  const end = enc.flush();
+  if (end.length > 0) chunks.push(new Uint8Array(end));
+  return new Blob(chunks, { type: 'audio/mpeg' });
+}
+
+function fmtDur(sec){
+  if (!isFinite(sec) || sec < 0) sec = 0;
+  const m = Math.floor(sec / 60);
+  const s = Math.floor(sec % 60);
+  const h = Math.floor(m / 60);
+  const mm = h > 0 ? String(m % 60).padStart(2, '0') : String(m);
+  return (h > 0 ? h + ':' : '') + mm + ':' + String(s).padStart(2, '0');
+}
+
+function fmtSize(bytes){
+  if (bytes < 1024 * 1024) return (bytes / 1024).toFixed(0) + ' KB';
+  if (bytes < 1024 * 1024 * 1024) return (bytes / 1048576).toFixed(1) + ' MB';
+  return (bytes / 1073741824).toFixed(2) + ' GB';
+}
+/*==ENDPURE==*/
+
+/* ---------- App state ---------- */
+var tracks = [];          // {id, name, file, buffer, decoding, error}
+var bgSource = null;      // {type:'track', id} | {type:'file', name, buffer}
+var bgBuffer = null;
+var bgBufferName = '';
+var decodeCtx = null;
+var uidCounter = 0;
+
+function $(id){ return document.getElementById(id); }
+function uid(){ return 't' + (++uidCounter) + '_' + Math.random().toString(36).slice(2, 7); }
+
+/* ---------- Decoding ---------- */
+function getDecodeCtx(){
+  if (!decodeCtx){
+    decodeCtx = new (window.AudioContext || window.webkitAudioContext)();
+    // A context created outside a user gesture starts suspended; decoding still
+    // works, but resume it opportunistically so nothing blocks later.
+    if (decodeCtx.state === 'suspended' && decodeCtx.resume) decodeCtx.resume().catch(function(){});
+  }
+  return decodeCtx;
+}
+
+function decodeArrayBufferSafe(ctx, ab){
+  // decodeAudioData is wrapped so it works with BOTH promise-style and
+  // callback-style (Safari) implementations, resumes a suspended context,
+  // and carries a timeout so the UI can never spin on "decoding…" forever.
+  const p = (ctx.resume && ctx.state === 'suspended') ? ctx.resume().catch(function(){}) : Promise.resolve();
+  return p.then(function(){
+    return new Promise(function(res, rej){
+      let settled = false;
+      const to = setTimeout(function(){
+        if (!settled){ settled = true; rej(new Error('decoding timed out — file may be too large or in an unsupported codec')); }
+      }, 180000);
+      const ok = function(b){ if (!settled){ settled = true; clearTimeout(to); res(b); } };
+      const bad = function(e){ if (!settled){ settled = true; clearTimeout(to); rej(e || new Error('decode failed')); } };
+      let ret;
+      try { ret = ctx.decodeAudioData(ab, ok, bad); }
+      catch (e) { bad(e); return; }
+      if (ret && typeof ret.then === 'function') ret.then(ok, bad);
+    });
+  });
+}
+
+function decodeItem(t){
+  if (t.buffer || t.decoding || t.error) return Promise.resolve(t);
+  const sizeMB = t.file.size / 1048576;
+  if (sizeMB > 300){
+    t.error = 'file too large (' + sizeMB.toFixed(0) + ' MB) — split it first';
+    renderList(); updateMergeBtn();
+    return Promise.resolve(t);
+  }
+  t.decoding = true;
+  renderList();
+  return Promise.resolve()
+    .then(function(){ return t.file.arrayBuffer ? t.file.arrayBuffer() : toArrayBuffer(t.file); })
+    .then(function(ab){ return decodeArrayBufferSafe(getDecodeCtx(), ab); })
+    .then(function(buf){ t.buffer = buf; t.decoding = false; })
+    .catch(function(err){
+      t.error = (err && err.message ? String(err.message) : 'decode failed');
+      t.decoding = false;
+      console.warn('decode error', t.name, err);
+    })
+    .then(function(){ renderList(); updateEstimate(); updateMergeBtn(); return t; });
+}
+
+function toArrayBuffer(file){
+  return new Promise(function(res, rej){
+    const r = new FileReader();
+    r.onload = function(){ res(r.result); };
+    r.onerror = rej;
+    r.readAsArrayBuffer(file);
+  });
+}
+
+/* ---------- Adding files ---------- */
+function isAudioFile(f){
+  return (f.type && f.type.indexOf('audio') === 0) ||
+    /\.(mp3|wav|ogg|oga|m4a|aac|flac|opus|aif|aiff|webm|wma)$/i.test(f.name);
+}
+
+function addFiles(fileList){
+  const files = Array.prototype.slice.call(fileList).filter(isAudioFile);
+  if (!files.length) return;
+  let added = 0;
+  files.forEach(function(f){
+    if (tracks.length >= 500) return;             // sane hard cap
+    tracks.push({ id: uid(), name: f.name, file: f, buffer: null, decoding: false, error: null });
+    added++;
+  });
+  if (added > 0){
+    $('listSection').hidden = false;
+    renderList(); updateEstimate(); updateMergeBtn();
+    // decode one at a time (keeps memory under control with 40+ files)
+    let p = Promise.resolve();
+    tracks.forEach(function(t){ p = p.then(function(){ return decodeItem(t); }); });
+  }
+}
+
+/* ---------- Track list UI ---------- */
+function renderList(){
+  const ul = $('trackList');
+  ul.innerHTML = '';
+  let totalKnown = 0, allDecoded = true;
+  tracks.forEach(function(t, i){
+    const li = document.createElement('li');
+
+    const num = document.createElement('span');
+    num.className = 'num'; num.textContent = (i + 1) + '.';
+    li.appendChild(num);
+
+    const name = document.createElement('span');
+    name.className = 'name'; name.textContent = t.name; name.title = t.name;
+    li.appendChild(name);
+
+    const dur = document.createElement('span');
+    dur.className = 'dur';
+    dur.textContent = t.buffer ? fmtDur(t.buffer.duration) : '';
+    li.appendChild(dur);
+
+    const stat = document.createElement('span');
+    if (t.error){ stat.className = 'stat err'; stat.textContent = '⚠ ' + t.error; allDecoded = false; }
+    else if (t.decoding){ stat.className = 'stat'; stat.textContent = 'decoding…'; allDecoded = false; }
+    else if (t.buffer){ stat.className = 'stat ok'; stat.textContent = '✓'; }
+    li.appendChild(stat);
+
+    const up = document.createElement('button');
+    up.type = 'button'; up.className = 'mini'; up.textContent = '↑'; up.title = 'Move up';
+    up.disabled = i === 0;
+    up.onclick = function(){ swap(i, -1); };
+    li.appendChild(up);
+
+    const down = document.createElement('button');
+    down.type = 'button'; down.className = 'mini'; down.textContent = '↓'; down.title = 'Move down';
+    down.disabled = i === tracks.length - 1;
+    down.onclick = function(){ swap(i, 1); };
+    li.appendChild(down);
+
+    const star = document.createElement('button');
+    star.type = 'button'; star.className = 'mini star' + (bgSource && bgSource.type === 'track' && bgSource.id === t.id ? ' active' : '');
+    star.textContent = '★'; star.title = 'Use this track as background music';
+    star.onclick = function(){
+      if (star.classList.contains('active')){ bgSource = null; }
+      else { bgSource = { type: 'track', id: t.id }; }
+      syncBgUI(); renderList();
+    };
+    li.appendChild(star);
+
+    const del = document.createElement('button');
+    del.type = 'button'; del.className = 'mini'; del.textContent = '✕'; del.title = 'Remove';
+    del.onclick = function(){
+      tracks.splice(i, 1);
+      if (bgSource && bgSource.type === 'track' && !tracks.some(function(x){ return x.id === bgSource.id; })) bgSource = null;
+      renderList(); syncBgUI(); updateEstimate(); updateMergeBtn();
+      if (!tracks.length) $('listSection').hidden = true;
+    };
+    li.appendChild(del);
+
+    ul.appendChild(li);
+    if (t.buffer) totalKnown += t.buffer.duration;
+  });
+  $('trackCount').textContent = tracks.length + (tracks.length === 1 ? ' file' : ' files') +
+    (tracks.length && totalKnown > 0 ? ' · ' + fmtDur(totalKnown) : '') +
+    (!allDecoded ? ' · decoding…' : '');
+}
+
+function swap(i, dir){
+  const j = i + dir;
+  if (j < 0 || j >= tracks.length) return;
+  const tmp = tracks[i]; tracks[i] = tracks[j]; tracks[j] = tmp;
+  renderList();
+}
+
+/* ---------- Background music ---------- */
+function resolveBgBuffer(){
+  if (bgSource && bgSource.type === 'file') return bgSource.buffer || null;
+  if (bgSource && bgSource.type === 'track'){
+    const t = tracks.find(function(x){ return x.id === bgSource.id; });
+    return t && t.buffer ? t.buffer : null;
+  }
+  return null;
+}
+
+function syncBgUI(){
+  const has = !!bgSource;
+  $('bgClear').hidden = !has;
+  let label = 'none';
+  if (has){
+    if (bgSource.type === 'file') label = '📁 ' + bgSource.name;
+    else {
+      const t = tracks.find(function(x){ return x.id === bgSource.id; });
+      label = '★ ' + (t ? t.name : '?');
+    }
+  }
+  $('bgName').textContent = label;
+}
+
+/* ---------- Estimate & warnings ---------- */
+function readyTracks(){
+  return tracks.filter(function(t){ return t.buffer; });
+}
+
+function updateEstimate(){
+  const ready = readyTracks();
+  const gap = parseFloat($('gap').value) || 0;
+  const xf = parseFloat($('xf').value) || 0;
+  const est = $('estimate');
+  const warn = $('warning');
+  warn.hidden = true; warn.textContent = '';
+  if (ready.length < 1){ est.textContent = 'Add tracks to see the estimated result.'; return; }
+
+  const durations = ready.map(function(t){ return t.buffer.duration; });
+  const plan = computeStarts(durations, gap, xf);
+  const rate = parseInt($('rate').value, 10);
+  const fmt = $('format').value;
+  const isWav = fmt === 'wav';
+  const size = isWav ? plan.total * rate * 2 * 2
+                     : plan.total * (192000 / 8);
+
+  let txt = ready.length + ' tracks · result ≈ ' + fmtDur(plan.total) + ' · file ≈ ' + fmtSize(size) +
+    ' · ' + fmt.toUpperCase() + ' ' + rate + ' Hz';
+  est.textContent = txt;
+
+  const msgs = [];
+  if (isWav && size > 400 * 1024 * 1024)
+    msgs.push('The merged WAV will be ' + fmtSize(size) + ' and is assembled in RAM — on long results prefer MP3, or close other tabs. Browsers may struggle beyond ~1 GB.');
+  if (plan.total > 60 * 60)
+    msgs.push('Result is over 1 hour; rendering may take a while and use a lot of memory.');
+  if (ready.length !== tracks.length)
+    msgs.push('Some files are still decoding or failed — they will be skipped if not ready.');
+  if (msgs.length){ warn.hidden = false; warn.textContent = '⚠ ' + msgs.join(' '); }
+}
+
+function updateMergeBtn(){
+  $('mergeBtn').disabled = readyTracks().length < 1;
+}
+
+/* ---------- Mixing / rendering ---------- */
+function renderMix(playlist, gap, xf, bg, opts, onProgress){
+  const sr = opts.sampleRate;
+  const durations = playlist.map(function(t){ return t.buffer.duration; });
+  const plan = computeStarts(durations, gap, xf);
+  const total = Math.max(0.05, plan.total);
+  const off = new OfflineAudioContext(2, Math.max(1, Math.ceil(total * sr)), sr);
+
+  playlist.forEach(function(t, i){
+    const src = off.createBufferSource();
+    src.buffer = t.buffer;
+    const g = off.createGain();
+    src.connect(g); g.connect(off.destination);
+    const s = plan.starts[i];
+    const d = t.buffer.duration;
+    const fi = (plan.overlap > 0 && i > 0) ? plan.overlap : 0;
+    const fo = (plan.overlap > 0 && i < playlist.length - 1) ? plan.overlap : 0;
+    g.gain.setValueAtTime(fi > 0 ? 0 : 1, s);
+    if (fi > 0) g.gain.linearRampToValueAtTime(1, s + fi);
+    if (fo > 0){
+      g.gain.setValueAtTime(1, s + d - fo);
+      g.gain.linearRampToValueAtTime(0, s + d);
+    }
+    src.start(s);
+  });
+
+  if (bg && bg.buffer){
+    const src = off.createBufferSource();
+    src.buffer = bg.buffer;
+    if (bg.loop) src.loop = true;
+    const g = off.createGain();
+    const v = bg.volume;
+    const fi = bg.fadeIn, fo = bg.fadeOut;
+    g.gain.setValueAtTime(fi > 0 ? 0 : v, 0);
+    if (fi > 0) g.gain.linearRampToValueAtTime(v, fi);
+    if (fo > 0){
+      g.gain.setValueAtTime(v, Math.max(fi, total - fo));
+      g.gain.linearRampToValueAtTime(0, total);
+    }
+    src.connect(g); g.connect(off.destination);
+    src.start(0);
+    src.stop(total);
+  }
+
+  let resolveDone, rejectDone;
+  const done = new Promise(function(res, rej){ resolveDone = res; rejectDone = rej; });
+  // progress: suspend the offline context at intervals while it renders.
+  // IMPORTANT: an OfflineAudioContext stays suspended until resume() is
+  // called, so every suspend MUST be paired with a resume or rendering
+  // deadlocks at the first breakpoint.
+  try {
+    const step = Math.max(total / 80, 0.25);
+    let next = step;
+    let rendering = false;
+    const chain = function(){
+      if (next < total){
+        off.suspend(next).then(function(){
+          onProgress(Math.min(next / total, 0.99));
+          next += step;
+          chain();                 // queue next breakpoint BEFORE resuming
+          off.resume().catch(function(){});
+        }).catch(function(){ /* suspend unsupported/timed out — progress just stops */ });
+      }
+    };
+    off.startRendering().then(function(buf){ onProgress(1); resolveDone(buf); }, rejectDone);
+    rendering = true;
+    chain();
+  } catch (e) {
+    // fallback: plain render with no progress callbacks
+    off.startRendering().then(resolveDone, rejectDone);
+  }
+  return done;
+}
+
+/* ---------- Merge flow ---------- */
+function setP(pct, txt){
+  $('progress').value = pct;
+  $('progressText').textContent = txt || '';
+}
+
+function doMerge(){
+  const ready = readyTracks();
+  if (ready.length < 1) return;
+  $('mergeBtn').disabled = true;
+  $('done').hidden = true;
+  $('progressWrap').hidden = false;
+  setP(2, 'Preparing…');
+
+  const gap = parseFloat($('gap').value) || 0;
+  const xf = parseFloat($('xf').value) || 0;
+  const rate = parseInt($('rate').value, 10);
+  const fmt = $('format').value;
+  const bgBuf = resolveBgBuffer();
+  const bg = bgBuf ? {
+    buffer: bgBuf,
+    volume: parseFloat($('bgVol').value),
+    fadeIn: parseFloat($('bgFadeIn').value) || 0,
+    fadeOut: parseFloat($('bgFadeOut').value) || 0,
+    loop: $('bgLoop').checked
+  } : null;
+
+  let chain = Promise.resolve();
+  // make sure every file finished decoding (or failed) before mixing
+  tracks.forEach(function(t){ chain = chain.then(function(){ return decodeItem(t); }); });
+
+  chain
+    .then(function(){
+      const list = readyTracks();
+      setP(5, 'Mixing ' + list.length + ' tracks…');
+      return renderMix(list, gap, xf, bg, { sampleRate: rate }, function(p){
+        setP(5 + p * 90, 'Mixing… ' + Math.round(p * 100) + '%');
+      });
+    })
+    .then(function(mixed){
+      setP(96, 'Encoding ' + fmt.toUpperCase() + '…');
+      let blob;
+      if (fmt === 'mp3'){
+        try { blob = encodeMP3(mixed, 192); }
+        catch (e){
+          console.warn('MP3 encoding failed, falling back to WAV', e);
+          const chs = [mixed.getChannelData(0), mixed.numberOfChannels > 1 ? mixed.getChannelData(1) : mixed.getChannelData(0)];
+          blob = new Blob([encodeWAV(chs, mixed.sampleRate)], { type: 'audio/wav' });
+        }
+      } else {
+        const chs = [mixed.getChannelData(0), mixed.numberOfChannels > 1 ? mixed.getChannelData(1) : mixed.getChannelData(0)];
+        blob = new Blob([encodeWAV(chs, mixed.sampleRate)], { type: 'audio/wav' });
+      }
+      const ext = blob.type === 'audio/mpeg' ? 'mp3' : 'wav';
+      const d = new Date();
+      const name = 'merged-' + d.getFullYear() + String(d.getMonth() + 1).padStart(2, '0') +
+        String(d.getDate()).padStart(2, '0') + '-' + String(d.getHours()).padStart(2, '0') +
+        String(d.getMinutes()).padStart(2, '0') + String(d.getSeconds()).padStart(2, '0') + '.' + ext;
+      const url = URL.createObjectURL(blob);
+      const a = $('downloadLink');
+      a.href = url; a.download = name; a.hidden = false;
+      a.textContent = '⬇ Download ' + name + ' (' + fmtSize(blob.size) + ')';
+      setP(100, 'Done!');
+      $('done').hidden = false;
+      $('done').textContent = '✓ Merged ' + readyTracks().length + ' tracks into one file.';
+      a.click(); // auto-download
+    })
+    .catch(function(err){
+      console.error('merge failed', err);
+      $('done').hidden = false;
+      $('done').style.color = 'var(--err)';
+      $('done').textContent = 'Merge failed: ' + (err && err.message ? err.message : err);
+    })
+    .then(function(){ $('mergeBtn').disabled = false; });
+}
+
+/* ---------- Wiring ---------- */
+function wire(){
+  const dz = $('dropzone');
+  const fi = $('fileInput');
+
+  $('pickBtn').onclick = function(e){ e.stopPropagation(); fi.click(); };
+  dz.onclick = function(){ fi.click(); };
+  fi.onchange = function(){ addFiles(fi.files); fi.value = ''; };
+
+  ['dragenter', 'dragover'].forEach(function(ev){
+    dz.addEventListener(ev, function(e){ e.preventDefault(); e.stopPropagation(); dz.classList.add('drag'); });
+  });
+  ['dragleave', 'drop'].forEach(function(ev){
+    dz.addEventListener(ev, function(e){ e.preventDefault(); e.stopPropagation(); dz.classList.remove('drag'); });
+  });
+  dz.addEventListener('drop', function(e){
+    if (e.dataTransfer && e.dataTransfer.files) addFiles(e.dataTransfer.files);
+  });
+  // allow dropping anywhere on the page
+  document.addEventListener('dragover', function(e){ e.preventDefault(); });
+  document.addEventListener('drop', function(e){
+    e.preventDefault();
+    if (e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files.length) addFiles(e.dataTransfer.files);
+  });
+
+  const bindRange = function(id, valId, f){
+    $(id).addEventListener('input', function(){
+      $(valId).textContent = f($(id).value);
+      updateEstimate();
+    });
+  };
+  bindRange('gap', 'gapVal', function(v){ return parseFloat(v).toFixed(1) + ' s'; });
+  bindRange('xf', 'xfVal', function(v){ return parseFloat(v).toFixed(1) + ' s'; });
+  bindRange('bgVol', 'bgVolVal', function(v){ return Math.round(v * 100) + '%'; });
+  bindRange('bgFadeIn', 'bgFadeInVal', function(v){ return parseFloat(v).toFixed(1) + ' s'; });
+  bindRange('bgFadeOut', 'bgFadeOutVal', function(v){ return parseFloat(v).toFixed(1) + ' s'; });
+  $('rate').onchange = updateEstimate;
+  $('format').onchange = updateEstimate;
+
+  $('bgPickBtn').onclick = function(e){ e.stopPropagation(); $('bgFile').click(); };
+  $('bgFile').onchange = function(){
+    const f = $('bgFile').files[0];
+    if (!f) return;
+    Promise.resolve()
+      .then(function(){ return f.arrayBuffer ? f.arrayBuffer() : toArrayBuffer(f); })
+      .then(function(ab){ return decodeArrayBufferSafe(getDecodeCtx(), ab); })
+      .then(function(buf){
+        bgSource = { type: 'file', name: f.name, buffer: buf };
+        syncBgUI(); renderList(); updateEstimate();
+      })
+      .catch(function(err){ alert('Could not decode background file: ' + f.name + (err && err.message ? ' — ' + err.message : '')); });
+    $('bgFile').value = '';
+  };
+  $('bgClear').onclick = function(){ bgSource = null; syncBgUI(); renderList(); };
+
+  $('mergeBtn').onclick = doMerge;
+}
+
+/* MP3 encoder via CDN (optional — WAV always works) */
+(function loadLame(){
+  const s = document.createElement('script');
+  s.src = 'https://cdn.jsdelivr.net/npm/lamejs@1.2.1/lame.min.js';
+  s.onload = function(){
+    const o = $('mp3opt');
+    o.disabled = false;
+    o.textContent = 'MP3 (192 kbps)';
+  };
+  s.onerror = function(){
+    const o = $('mp3opt');
+    o.textContent = 'MP3 (encoder unavailable — using WAV)';
+  };
+  document.head.appendChild(s);
+})();
+
+if (typeof document !== 'undefined') wire();
+</script>
+<script type="module" src="https://static.cloudflareinsights.com/beacon.min.js/vce701823e78c4301a35b7e07294d87301792088814092" integrity="sha512-UKNk8GbxkABxKcXYuLkO16EleLGUkcvJWtpSNmExE0Too3ZaFAxTscNWEc1OdAv5/BikHawapSCaiD2XCmp+Bw==" data-cf-beacon='{"version":"2024.11.0","token":"4edd5f8ec12a48cfa682ab8261b80a79","spa":2}' crossorigin="anonymous"></script>
+</body>
+</html>

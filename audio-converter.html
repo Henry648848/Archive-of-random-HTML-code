@@ -1,0 +1,386 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Audio Converter — 100% in your browser</title>
+<style>
+  :root{
+    --bg:#0f1220; --card:#181c30; --card2:#1f2440; --line:#2b3157;
+    --text:#e8eaf6; --muted:#9aa1c9; --accent:#7c5cff; --accent2:#4dd0e1;
+    --ok:#4caf7d; --err:#ff6b6b; --radius:14px;
+  }
+  *{box-sizing:border-box;margin:0;padding:0}
+  body{
+    font-family:'Segoe UI',system-ui,-apple-system,sans-serif;
+    background:radial-gradient(1200px 600px at 80% -10%,#241d4d 0%,var(--bg) 55%);
+    color:var(--text);min-height:100vh;padding:32px 16px;
+  }
+  .wrap{max-width:880px;margin:0 auto}
+  header{text-align:center;margin-bottom:28px}
+  header h1{font-size:2rem;letter-spacing:.5px;
+    background:linear-gradient(90deg,var(--accent),var(--accent2));
+    -webkit-background-clip:text;background-clip:text;-webkit-text-fill-color:transparent}
+  header p{color:var(--muted);margin-top:8px;font-size:.95rem}
+  .badge{display:inline-block;background:var(--card2);border:1px solid var(--line);
+    border-radius:99px;padding:4px 12px;font-size:.78rem;color:var(--accent2);margin-top:10px}
+
+  .card{background:var(--card);border:1px solid var(--line);border-radius:var(--radius);
+    padding:22px;margin-bottom:18px}
+
+  #dropzone{border:2px dashed var(--line);border-radius:var(--radius);
+    padding:42px 20px;text-align:center;cursor:pointer;transition:.2s}
+  #dropzone.drag{border-color:var(--accent);background:rgba(124,92,255,.08)}
+  #dropzone .icon{font-size:2.4rem}
+  #dropzone h2{font-size:1.1rem;margin:10px 0 4px}
+  #dropzone p{color:var(--muted);font-size:.85rem}
+  #fileInput{display:none}
+
+  .controls{display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));
+    gap:14px;margin-top:18px}
+  .field label{display:block;font-size:.78rem;color:var(--muted);
+    text-transform:uppercase;letter-spacing:.6px;margin-bottom:6px}
+  select,input[type=range]{width:100%}
+  select{background:var(--card2);border:1px solid var(--line);color:var(--text);
+    border-radius:8px;padding:10px 12px;font-size:.95rem;outline:none;cursor:pointer}
+  select:focus{border-color:var(--accent)}
+  .val{color:var(--accent2);font-weight:600}
+
+  button.primary{width:100%;margin-top:18px;padding:14px;border:none;border-radius:10px;
+    background:linear-gradient(90deg,var(--accent),#5b3fd6);color:#fff;font-size:1.05rem;
+    font-weight:700;cursor:pointer;transition:.2s}
+  button.primary:hover:not(:disabled){filter:brightness(1.15)}
+  button.primary:disabled{opacity:.45;cursor:not-allowed}
+
+  #progressWrap{display:none;margin-top:16px}
+  .pbar{height:10px;background:var(--card2);border-radius:99px;overflow:hidden}
+  .pfill{height:100%;width:0%;border-radius:99px;
+    background:linear-gradient(90deg,var(--accent),var(--accent2));transition:width .25s}
+  .ptext{font-size:.85rem;color:var(--muted);margin-top:8px}
+
+  .file-item{display:flex;align-items:center;gap:12px;background:var(--card2);
+    border:1px solid var(--line);border-radius:10px;padding:12px 14px;margin-top:10px;flex-wrap:wrap}
+  .file-item .meta{flex:1;min-width:200px}
+  .file-item .name{font-weight:600;font-size:.95rem;word-break:break-all}
+  .file-item .sub{font-size:.78rem;color:var(--muted);margin-top:3px}
+  .file-item .status{font-size:.8rem;padding:3px 10px;border-radius:99px;white-space:nowrap}
+  .st-wait{background:#2b3157;color:var(--muted)}
+  .st-work{background:#4d3a12;color:#ffd166}
+  .st-ok{background:#173b2b;color:#6fe0a8}
+  .st-err{background:#3b1d24;color:#ff8f8f}
+  a.dl{background:var(--ok);color:#08130d;text-decoration:none;font-weight:700;
+    padding:8px 16px;border-radius:8px;font-size:.85rem;white-space:nowrap}
+  a.dl:hover{filter:brightness(1.1)}
+  audio{width:100%;margin-top:8px;height:36px}
+
+  #log{background:#0b0e1a;border:1px solid var(--line);border-radius:10px;
+    font-family:Consolas,monospace;font-size:.75rem;color:#8f96c2;
+    padding:12px;max-height:130px;overflow-y:auto;margin-top:14px;display:none}
+  footer{text-align:center;color:var(--muted);font-size:.8rem;margin-top:24px}
+  footer a{color:var(--accent2)}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <h1>🎧 Audio Converter</h1>
+    <p>Convert any audio to MP3 · WAV · OGG · FLAC · M4A · OPUS · WEBM — right in your browser.</p>
+    <span class="badge">🔒 100% client-side — your files never leave your device</span>
+  </header>
+
+  <div class="card">
+    <div id="dropzone">
+      <div class="icon">🎵</div>
+      <h2>Drop audio files here</h2>
+      <p>or click to browse — mp3, wav, ogg, flac, m4a, aac, opus, webm, mp4…</p>
+      <input id="fileInput" type="file" accept="audio/*,.mp3,.wav,.ogg,.flac,.m4a,.aac,.opus,.webm,.mp4,.wma,.aiff" multiple>
+    </div>
+
+    <div class="controls">
+      <div class="field">
+        <label>Output format</label>
+        <select id="fmt">
+          <option value="mp3">MP3 (universal)</option>
+          <option value="wav">WAV (lossless PCM)</option>
+          <option value="ogg">OGG Vorbis</option>
+          <option value="flac">FLAC (lossless)</option>
+          <option value="m4a">M4A / AAC</option>
+          <option value="opus">Opus</option>
+          <option value="webm">WebM (Opus)</option>
+        </select>
+      </div>
+      <div class="field">
+        <label>Bitrate</label>
+        <select id="br">
+          <option value="320k">320 kbps (best)</option>
+          <option value="256k">256 kbps</option>
+          <option value="192k" selected>192 kbps</option>
+          <option value="128k">128 kbps</option>
+          <option value="96k">96 kbps (small)</option>
+        </select>
+      </div>
+      <div class="field">
+        <label>Sample rate</label>
+        <select id="sr">
+          <option value="">Same as source</option>
+          <option value="44100">44 100 Hz</option>
+          <option value="48000">48 000 Hz</option>
+          <option value="22050">22 050 Hz</option>
+          <option value="16000">16 000 Hz</option>
+        </select>
+      </div>
+      <div class="field">
+        <label>Channels</label>
+        <select id="ch">
+          <option value="">Same as source</option>
+          <option value="2">Stereo</option>
+          <option value="1">Mono</option>
+        </select>
+      </div>
+    </div>
+
+    <button class="primary" id="goBtn" disabled>Convert</button>
+
+    <div id="progressWrap">
+      <div class="pbar"><div class="pfill" id="pfill"></div></div>
+      <div class="ptext" id="ptext">Starting…</div>
+    </div>
+
+    <div id="log"></div>
+  </div>
+
+  <div class="card" id="resultsCard" style="display:none">
+    <div id="results"></div>
+  </div>
+
+  <footer>Powered by <a href="https://ffmpegwasm.netlify.app/" target="_blank" rel="noopener">ffmpeg.wasm</a>
+    (single-thread core) with a Web Audio + WAV-encoder fallback. Wrapper, worker &amp; core JS load from
+    cdnjs; the core .wasm comes from jsDelivr (cdnjs does not host it). First conversion downloads the
+    ~32 MB engine once, then it's cached.</footer>
+</div>
+
+<!-- ffmpeg.wasm wrapper from cdnjs (cdnjs does not host @ffmpeg/util or the .wasm) -->
+<script src="https://cdnjs.cloudflare.com/ajax/libs/ffmpeg/0.12.15/umd/ffmpeg.min.js"></script>
+
+<script>
+const { FFmpeg } = FFmpegWASM;
+
+/* inline replacements for @ffmpeg/util (not hosted on cdnjs) */
+const toBlobURL = async (url, mime) => {
+  const res = await fetch(url);
+  if (!res.ok) throw new Error(`${url} → HTTP ${res.status}`);
+  return URL.createObjectURL(new Blob([await res.blob()], { type: mime }));
+};
+const fetchFile = async (f) => new Uint8Array(await f.arrayBuffer());
+
+/* cdnjs: wrapper + worker + core JS; jsDelivr: core .wasm (cdnjs does not host it) */
+const CORE_JS   = 'https://cdnjs.cloudflare.com/ajax/libs/ffmpeg-core/0.12.10/umd/ffmpeg-core.min.js';
+const CORE_WASM = 'https://cdn.jsdelivr.net/npm/@ffmpeg/core@0.12.10/dist/umd/ffmpeg-core.wasm';
+const FF_WORKER = 'https://cdnjs.cloudflare.com/ajax/libs/ffmpeg/0.12.15/umd/814.ffmpeg.min.js';
+
+const $ = id => document.getElementById(id);
+const dropzone = $('dropzone'), fileInput = $('fileInput'), goBtn = $('goBtn');
+const results = $('results'), resultsCard = $('resultsCard'), logBox = $('log');
+let files = [], ffmpeg = null, ffmpegLoading = null, converting = false;
+
+/* ---------- UI wiring ---------- */
+dropzone.addEventListener('click', () => fileInput.click());
+fileInput.addEventListener('change', e => addFiles([...e.target.files]));
+['dragenter','dragover'].forEach(ev => dropzone.addEventListener(ev, e => {
+  e.preventDefault(); dropzone.classList.add('drag');
+}));
+['dragleave','drop'].forEach(ev => dropzone.addEventListener(ev, e => {
+  e.preventDefault(); dropzone.classList.remove('drag');
+}));
+dropzone.addEventListener('drop', e => addFiles([...e.dataTransfer.files]));
+goBtn.addEventListener('click', convertAll);
+
+function fmtBytes(b){
+  return b > 1048576 ? (b/1048576).toFixed(1)+' MB' : Math.round(b/1024)+' KB';
+}
+function log(msg){
+  logBox.style.display = 'block';
+  const t = new Date().toLocaleTimeString();
+  logBox.innerHTML += `<div>[${t}] ${msg}</div>`;
+  logBox.scrollTop = logBox.scrollHeight;
+}
+function setProgress(p, text){
+  $('progressWrap').style.display = 'block';
+  $('pfill').style.width = Math.min(100, Math.round(p*100)) + '%';
+  if (text) $('ptext').textContent = text;
+}
+
+/* ---------- file list ---------- */
+function addFiles(list){
+  for (const f of list){
+    if (!files.find(x => x.name === f.name && x.size === f.size)) files.push(f);
+  }
+  renderFiles();
+}
+function renderFiles(){
+  // keep existing result rows; re-render only the input list area (prepend items)
+  [...document.querySelectorAll('.file-item')].filter(el => el.dataset.done).forEach(el => el.remove());
+  [...document.querySelectorAll('.file-item')].forEach(el => el.remove());
+  for (const f of files){
+    const row = document.createElement('div');
+    row.className = 'file-item';
+    row.id = 'row-' + CSS.escape(f.name);
+    row.innerHTML = `
+      <div class="meta">
+        <div class="name">${f.name}</div>
+        <div class="sub">${fmtBytes(f.size)}</div>
+      </div>
+      <span class="status st-wait">queued</span>`;
+    results.prepend(row);
+  }
+  resultsCard.style.display = files.length ? 'block' : 'none';
+  goBtn.disabled = files.length === 0 || converting;
+}
+function rowStatus(file, cls, text){
+  const row = document.getElementById('row-' + CSS.escape(file.name));
+  if (!row) return;
+  const s = row.querySelector('.status');
+  s.className = 'status ' + cls;
+  s.textContent = text;
+}
+
+/* ---------- ffmpeg loading (single-thread core — no SharedArrayBuffer needed) ---------- */
+async function getFFmpeg(){
+  if (ffmpeg) return ffmpeg;
+  if (ffmpegLoading) return ffmpegLoading;
+  ffmpegLoading = (async () => {
+    const ff = new FFmpeg();
+    ff.on('log', ({ message }) => { if (message) log('ffmpeg: ' + message); });
+    log('Downloading FFmpeg engine from CDN…');
+    const coreURL        = await toBlobURL(CORE_JS, 'text/javascript');   // cdnjs
+    const wasmURL        = await toBlobURL(CORE_WASM, 'application/wasm'); // jsDelivr
+    const classWorkerURL = await toBlobURL(FF_WORKER, 'text/javascript'); // cdnjs
+    await ff.load({ coreURL, wasmURL, classWorkerURL });
+    ffmpeg = ff;
+    return ff;
+  })();
+  return ffmpegLoading;
+}
+
+/* ---------- codec flags per output format ---------- */
+function buildArgs(inName, outName, fmt, br, sr, ch){
+  const args = ['-i', inName];
+  switch (fmt){
+    case 'mp3':  args.push('-c:a','libmp3lame','-b:a',br); break;
+    case 'wav':  args.push('-c:a','pcm_s16le'); break;
+    case 'ogg':  args.push('-c:a','libvorbis','-b:a',br); break;
+    case 'flac': args.push('-c:a','flac'); break;
+    case 'm4a':  args.push('-c:a','aac','-b:a',br); break;
+    case 'opus': args.push('-c:a','libopus','-b:a',br); break;
+    case 'webm': args.push('-c:a','libopus','-b:a',br); break;
+    default:     args.push('-c:a','libmp3lame','-b:a',br);
+  }
+  if (sr) args.push('-ar', sr);
+  if (ch) args.push('-ac', ch);
+  args.push('-y', outName);
+  return args;
+}
+
+/* ---------- main conversion ---------- */
+async function convertAll(){
+  if (converting || !files.length) return;
+  converting = true; goBtn.disabled = true;
+  const fmt = $('fmt').value, br = $('br').value,
+        sr = $('sr').value, ch = $('ch').value;
+
+  setProgress(0, 'Loading FFmpeg engine…');
+  let useFFmpeg = true, ff = null;
+  try {
+    ff = await getFFmpeg();
+  } catch (err){
+    useFFmpeg = false;
+    log(`⚠ FFmpeg failed to load (${err.message}) — falling back to WAV output via Web Audio API.`);
+  }
+
+  for (let i = 0; i < files.length; i++){
+    const f = files[i];
+    const target = useFFmpeg ? fmt : 'wav';
+    const outName = f.name.replace(/\.[^.]+$/, '') + '.' + target;
+    rowStatus(f, 'st-work', 'converting…');
+    setProgress(i / files.length, `Converting ${f.name} → ${target.toUpperCase()}…`);
+    try {
+      let blob;
+      if (useFFmpeg){
+        await ff.writeFile(f.name, await fetchFile(f));
+        ff.on('progress', ({ progress }) => {
+          if (progress > 0 && progress <= 1)
+            setProgress((i + progress) / files.length, `Converting ${f.name} → ${target.toUpperCase()}…`);
+        });
+        await ff.exec(buildArgs(f.name, outName, target, br, sr, ch));
+        const data = await ff.readFile(outName);
+        await ff.deleteFile(f.name); await ff.deleteFile(outName);
+        blob = new Blob([data.buffer], { type: mimeFor(target) });
+      } else {
+        blob = await webAudioToWav(f, sr ? +sr : null, ch ? +ch : null);
+      }
+      showResult(f, outName, blob);
+      rowStatus(f, 'st-ok', `done → ${target.toUpperCase()}`);
+    } catch (err){
+      log(`✖ ${f.name}: ${err.message}`);
+      rowStatus(f, 'st-err', 'failed');
+    }
+  }
+
+  setProgress(1, 'All done ✔');
+  converting = false; goBtn.disabled = false;
+}
+
+function mimeFor(fmt){
+  return { mp3:'audio/mpeg', wav:'audio/wav', ogg:'audio/ogg', flac:'audio/flac',
+           m4a:'audio/mp4', opus:'audio/ogg', webm:'audio/webm' }[fmt] || 'application/octet-stream';
+}
+
+function showResult(f, outName, blob){
+  const row = document.getElementById('row-' + CSS.escape(f.name));
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url; a.download = outName; a.className = 'dl'; a.textContent = '⬇ ' + outName;
+  row.appendChild(a);
+  const player = document.createElement('audio');
+  player.controls = true; player.src = url;
+  row.appendChild(player);
+  log(`✔ ${f.name} → ${outName} (${fmtBytes(blob.size)})`);
+}
+
+/* ---------- fallback: Web Audio decode + JS WAV encoder ---------- */
+async function webAudioToWav(file, sampleRate, channels){
+  const buf = await file.arrayBuffer();
+  const ac = new (window.AudioContext || window.webkitAudioContext)();
+  let decoded;
+  try { decoded = await ac.decodeAudioData(buf); }
+  finally { ac.close(); }
+  const outRate = sampleRate || decoded.sampleRate;
+  const outCh = channels || decoded.numberOfChannels;
+
+  // resample + remix via OfflineAudioContext
+  const off = new OfflineAudioContext(outCh, Math.ceil(decoded.duration * outRate), outRate);
+  const src = off.createBufferSource(); src.buffer = decoded; src.connect(off.destination);
+  src.start();
+  const mixed = await off.startRendering();
+
+  // encode interleaved PCM16 WAV
+  const chs = mixed.numberOfChannels, len = mixed.length, rate = mixed.sampleRate;
+  const data = new DataView(new ArrayBuffer(44 + len * chs * 2));
+  const wstr = (o, s) => { for (let i = 0; i < s.length; i++) data.setUint8(o + i, s.charCodeAt(i)); };
+  wstr(0,'RIFF'); data.setUint32(4, 36 + len*chs*2, true); wstr(8,'WAVE');
+  wstr(12,'fmt '); data.setUint32(16,16,true); data.setUint16(20,1,true);
+  data.setUint16(22,chs,true); data.setUint32(24,rate,true);
+  data.setUint32(28,rate*chs*2,true); data.setUint16(32,chs*2,true);
+  data.setUint16(34,16,true); wstr(36,'data'); data.setUint32(40,len*chs*2,true);
+  let o = 44;
+  const chans = []; for (let c = 0; c < chs; c++) chans.push(mixed.getChannelData(c));
+  for (let i = 0; i < len; i++) for (let c = 0; c < chs; c++){
+    const s = Math.max(-1, Math.min(1, chans[c][i]));
+    data.setInt16(o, s < 0 ? s * 0x8000 : s * 0x7FFF, true); o += 2;
+  }
+  return new Blob([data.buffer], { type: 'audio/wav' });
+}
+</script>
+<script type="module" src="https://static.cloudflareinsights.com/beacon.min.js/vce701823e78c4301a35b7e07294d87301792088814092" integrity="sha512-UKNk8GbxkABxKcXYuLkO16EleLGUkcvJWtpSNmExE0Too3ZaFAxTscNWEc1OdAv5/BikHawapSCaiD2XCmp+Bw==" data-cf-beacon='{"version":"2024.11.0","token":"4edd5f8ec12a48cfa682ab8261b80a79","spa":2}' crossorigin="anonymous"></script>
+</body>
+</html>
